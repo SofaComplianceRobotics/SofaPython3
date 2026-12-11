@@ -117,42 +117,29 @@ function(SP3_add_python_module)
     # We are doing manually what's usually done with pybind11_add_module(${A_TARGET} SHARED "${A_SOURCES}")
     # since we got some problems on MacOS using recent versions of pybind11 where the SHARED argument wasn't taken
     # into account
-    python_add_library(${A_TARGET} SHARED ${A_HEADERS} ${A_SOURCES})
-    add_library(SofaPython3::${A_TARGET} ALIAS ${A_TARGET})
+    if(APPLE)
+        # Find Python's module headers and ABI suffix, but don't link its embedding library.
+        find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
 
-    if ("${pybind11_VERSION}" VERSION_GREATER_EQUAL "2.6.0")
-        target_link_libraries(${A_TARGET} PRIVATE pybind11::headers)
-        target_link_libraries(${A_TARGET} PRIVATE pybind11::embed)
-        if(SP3_ENABLE_LINK_TIME_OPTIMIZATION AND TARGET pybind11::lto)
-            target_link_libraries(${A_TARGET} PRIVATE pybind11::lto)
-        endif()
-        if(MSVC)
-            target_link_libraries(${A_TARGET} PRIVATE pybind11::windows_extras)
-        endif()
+        # SHARED is used so that other bindings can link against this target on macOS
+        add_library(${A_TARGET} SHARED ${A_HEADERS} ${A_SOURCES})
 
-        pybind11_extension(${A_TARGET})
-        pybind11_strip(${A_TARGET})
+        target_include_directories(${A_TARGET} PRIVATE ${Python_INCLUDE_DIRS})
+        target_link_libraries(${A_TARGET} PRIVATE
+            pybind11::headers
+            pybind11::python_link_helper
+        )
+
+        # renames the generated SHARED files to valid Python ABI tag name (Python extension module name)
+        set_target_properties(${A_TARGET} PROPERTIES
+            PREFIX ""
+            SUFFIX ".${Python_SOABI}.so"
+        )
     else()
-        target_link_libraries(${A_TARGET} PRIVATE pybind11::module)
-
-        # Equivalent to pybind11_extension(${A_TARGET}) which doesn't exists on pybind11 versions < 5
-        set_target_properties(${A_TARGET} PROPERTIES PREFIX "" SUFFIX "${PYTHON_MODULE_EXTENSION}")
-
-        if(NOT MSVC AND NOT ${CMAKE_BUILD_TYPE} MATCHES Debug|RelWithDebInfo)
-            # Equivalent to pybind11_strip(${A_TARGET}) which doesn't exists on pybind11 versions < 5
-            # Strip unnecessary sections of the binary on Linux/macOS
-            if(CMAKE_STRIP)
-                if(APPLE)
-                    set(x_opt -x)
-                endif()
-
-                add_custom_command(
-                        TARGET ${A_TARGET}
-                        POST_BUILD
-                        COMMAND ${CMAKE_STRIP} ${x_opt} $<TARGET_FILE:${A_TARGET}>)
-            endif()
-        endif()
+        pybind11_add_module(${A_TARGET} SHARED ${A_HEADERS} ${A_SOURCES})
     endif()
+
+    add_library(SofaPython3::${A_TARGET} ALIAS ${A_TARGET})
 
     set_target_properties(${A_TARGET}
         PROPERTIES
