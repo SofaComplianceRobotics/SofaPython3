@@ -117,7 +117,28 @@ function(SP3_add_python_module)
     # We are doing manually what's usually done with pybind11_add_module(${A_TARGET} SHARED "${A_SOURCES}")
     # since we got some problems on MacOS using recent versions of pybind11 where the SHARED argument wasn't taken
     # into account
-    pybind11_add_module(${A_TARGET} SHARED ${A_HEADERS} ${A_SOURCES})
+    if(APPLE)
+        # Find Python's module headers and ABI suffix, but don't link its embedding library.
+        find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
+
+        # SHARED is important here: other bindings link against this target.
+        # MODULE produces a macOS bundle, which cannot be linked by another target.
+        add_library(${A_TARGET} SHARED ${A_HEADERS} ${A_SOURCES})
+
+        target_include_directories(${A_TARGET} PRIVATE ${Python_INCLUDE_DIRS})
+        target_link_libraries(${A_TARGET} PRIVATE
+            pybind11::headers
+            pybind11::python_link_helper
+        )
+
+        set_target_properties(${A_TARGET} PROPERTIES
+            PREFIX ""
+            SUFFIX ".${Python_SOABI}.so"
+        )
+    else()
+        pybind11_add_module(${A_TARGET} SHARED ${A_HEADERS} ${A_SOURCES})
+    endif()
+
     add_library(SofaPython3::${A_TARGET} ALIAS ${A_TARGET})
 
     # if ("${pybind11_VERSION}" VERSION_GREATER_EQUAL "2.6.0")
